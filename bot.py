@@ -25,15 +25,28 @@ CREATE TABLE IF NOT EXISTS users (
     referrer_id INTEGER
 )
 """)
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT,
+    price INTEGER,
+    cat TEXT,
+    content TEXT
+)
+""")
 conn.commit()
 
-# --- MAHSULOTLAR RO'YXATI ---
-PRODUCTS = [
-    {"id": 1, "name": "VIP Kurs (To'liq)", "price": 15000, "content": "📦 Mana sizning mahsulotingiz: https://t.me"},
-    {"id": 2, "name": "Maxsus Shablon", "price": 10000, "content": "📄 Shablon fayli kodi: VIP2026"},
-    {"id": 3, "name": "Bepul Qo'llanma", "price": 0, "content": "🎁 Bepul qo'llanma muvaffaqiyatli olindi!"},
-    {"id": 4, "name": "Premium Obuna", "price": 25000, "content": "🔑 Sizning kalitingiz: KEY-9988-7766"}
-]
+# Boshlang'ich namunaviy mahsulotlar (bo'sh bo'lsa qo'shiladi)
+cursor.execute("SELECT COUNT(*) FROM products")
+if cursor.fetchone()[0] == 0:
+    sample_products = [
+        ("VIP Sozlamalar Paketi", 15000, "top", "📦 Fayl havolasi: https://t.me"),
+        ("Yangi Pro Konfiguratsiya", 20000, "yangi", "📄 Maxsus kod: PRO-2026-VIP"),
+        ("Bepul Sinov To'plami", 0, "tekin", "🎁 Bepul to'plam muvaffaqiyatli olindi!"),
+        ("Tezkor VPN Kaliti (1 oy)", 25000, "vpn", "🔑 VLESS/Outline kalit: vless://namuna-kalit")
+    ]
+    cursor.executemany("INSERT INTO products (name, price, cat, content) VALUES (?, ?, ?, ?)", sample_products)
+    conn.commit()
 
 def get_user(user_id):
     cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
@@ -88,7 +101,7 @@ async def top_up(message: types.Message):
 async def referral_link(message: types.Message):
     bot_info = await bot.get_me()
     link = f"https://t.me{bot_info.username}?start={message.from_user.id}"
-    await message.answer(f"👥 Har bir do'st uchun <b>1 000 so'm</b>!\n🔗 Havola:\n<code>{link}</code>", parse_mode="HTML")
+    await message.answer(f"👥 Har bir do'st uchun <b>1 000 so'm</b>!\n🔗 Havola:\n{link}", parse_mode="HTML")
 
 @dp.message(F.text == "📜 Xarid qoidasi")
 async def rules(message: types.Message):
@@ -105,8 +118,9 @@ async def handle_receipt(message: types.Message):
     await bot.send_photo(ADMIN_ID, photo=message.photo[-1].file_id, caption=caption, parse_mode="HTML")
     await message.answer("✅ Chek adminga yuborildi!")
 
+# --- ADMIN BUYRUQLARI ---
 @dp.message(Command("add"))
-async def admin_add(message: types.Message):
+async def admin_add_balance(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         return
     try:
@@ -120,7 +134,33 @@ async def admin_add(message: types.Message):
     except:
         await message.answer("❌ Format: <code>/add ID SUMMA</code>", parse_mode="HTML")
 
-# --- MINI APP VEB-DO'KON SAHIFASI ---
+@dp.message(Command("addprod"))
+async def admin_add_product(message: types.Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    try:
+        # Format: /addprod Nomi | Narxi | Kategoriya | Tovar matni yoki havolasi
+        raw = message.text.replace("/addprod ", "", 1)
+        name, price, cat, content = [x.strip() for x in raw.split("|")]
+        cursor.execute("INSERT INTO products (name, price, cat, content) VALUES (?, ?, ?, ?)", (name, int(price), cat.lower(), content))
+        conn.commit()
+        await message.answer(f"✅ Yangi mahsulot qo'shildi!\n📦 <b>{name}</b> — {int(price):,} so'm", parse_mode="HTML")
+    except:
+        await message.answer("❌ Xato format!\nTo'g'ri yozish:\n<code>/addprod Tovar nomi | 15000 | top | Tovar havolasi yoki kodi</code>", parse_mode="HTML")
+
+@dp.message(Command("delprod"))
+async def admin_del_product(message: types.Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    try:
+        pid = int(message.text.split()[1])
+        cursor.execute("DELETE FROM products WHERE id = ?", (pid,))
+        conn.commit()
+        await message.answer(f"🗑 ID {pid} mahsulot o'chirildi!")
+    except:
+        await message.answer("❌ Format: <code>/delprod ID</code>", parse_mode="HTML")
+
+# --- MINI APP VEB-DO'KON SAHIFASI (1-RASMDAGI DIZAYN) ---
 HTML_PAGE = """
 <!DOCTYPE html>
 <html>
@@ -128,74 +168,56 @@ HTML_PAGE = """
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="https://telegram.org"></script>
 <style>
-body{background:#0f0c1d;color:#fff;font-family:sans-serif;margin:0;padding:15px}
-.header{background:#1b1633;padding:15px;border-radius:15px;display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
-.bal{background:#7c3aed;padding:8px 14px;border-radius:10px;font-weight:bold}
+body{background:#0b0914;color:#fff;font-family:sans-serif;margin:0;padding:14px}
+.top{background:linear-gradient(135deg,#1d1636,#130f26);padding:16px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;border:1px solid #2e2459;margin-bottom:14px}
+.bal-box{background:#120e24;padding:8px 14px;border-radius:12px;border:1px solid #3b2d71;text-align:right}
+.bal-val{color:#a78bfa;font-weight:bold;font-size:15px}
+.cats{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;margin-bottom:10px}
+.cat{background:#18132b;color:#ccc;border:1px solid #2b224f;padding:7px 14px;border-radius:20px;font-size:13px;white-space:nowrap}
+.cat.active{background:#7c3aed;color:#fff;border-color:#7c3aed;font-weight:bold}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.card{background:#1b1633;padding:14px;border-radius:15px;text-align:center}
-.btn{background:#7c3aed;color:#fff;border:none;padding:10px;width:100%;border-radius:10px;margin-top:10px;font-weight:bold}
+.card{background:#161129;padding:14px;border-radius:16px;border:1px solid #281f4a;display:flex;flex-direction:column;justify-content:space-between}
+.badge{background:#2d1f5e;color:#c4b5fd;font-size:11px;padding:3px 8px;border-radius:8px;align-self:flex-start;margin-bottom:8px;text-transform:uppercase}
+.title{font-weight:bold;font-size:14px;margin-bottom:6px}
+.price{color:#34d399;font-weight:bold;font-size:14px;margin-bottom:10px}
+.btn{background:linear-gradient(90deg,#7c3aed,#6d28d9);color:#fff;border:none;padding:10px;width:100%;border-radius:11px;font-weight:bold;font-size:13px}
 </style>
 </head>
 <body>
-<div class="header"><div><b>🛍 Do'kon</b></div><div class="bal" id="bal">Yuklanmoqda...</div></div>
+<div class="top">
+  <div><div style="font-size:18px;font-weight:bold">🛍 Do'kon</div><div style="font-size:12px;color:#9ca3af">Avtomatik yetkazish</div></div>
+  <div class="bal-box"><div style="font-size:11px;color:#9ca3af">Balansingiz</div><div class="bal-val" id="bal">0 so'm</div></div>
+</div>
+<div class="cats">
+  <button class="cat active" onclick="filterCat('all',this)">Barchasi</button>
+  <button class="cat" onclick="filterCat('yangi',this)">Yangi</button>
+  <button class="cat" onclick="filterCat('top',this)">Top</button>
+  <button class="cat" onclick="filterCat('tekin',this)">Tekin</button>
+  <button class="cat" onclick="filterCat('vpn',this)">VPN</button>
+</div>
 <div class="grid" id="list"></div>
 <script>
 const tg = window.Telegram.WebApp; tg.expand();
 const uid = tg.initDataUnsafe?.user?.id || 0;
+let allProducts = [];
 async function load(){
   const r = await fetch('/api/data?uid='+uid);
   const d = await r.json();
   document.getElementById('bal').innerText = d.balance.toLocaleString() + " so'm";
-  document.getElementById('list').innerHTML = d.products.map(p => `
-    <div class="card"><h4>${p.name}</h4><p>${p.price.toLocaleString()} so'm</p>
-    <button class="btn" onclick="buy(${p.id})">Sotib olish</button></div>`).join('');
+  allProducts = d.products;
+  render(allProducts);
 }
-async function buy(pid){
-  const r = await fetch('/api/buy', {method:'POST', body:JSON.stringify({uid, pid})});
-  const d = await r.json();
-  alert(d.msg); load();
+function render(items){
+  document.getElementById('list').innerHTML = items.map(p => `
+    <div class="card">
+      <div><div class="badge">#${p.id} • ${p.cat}</div><div class="title">${p.name}</div></div>
+      <div><div class="price">${p.price === 0 ? 'BEPUL' : p.price.toLocaleString() + " so'm"}</div>
+      <button class="btn" onclick="buy(${p.id})">Sotib olish</button></div>
+    </div>`).join('');
 }
-load();
-</script>
-</body>
-</html>
-"""
-
-async def index(request):
-    return web.Response(text=HTML_PAGE, content_type='text/html')
-
-async def api_data(request):
-    uid = int(request.query.get('uid', 0))
-    user = get_user(uid)
-    bal = user[1] if user else 0
-    return web.json_response({"balance": bal, "products": PRODUCTS})
-
-async def api_buy(request):
-    data = await request.json()
-    uid, pid = int(data['uid']), int(data['pid'])
-    user = get_user(uid)
-    prod = next((p for p in PRODUCTS if p['id'] == pid), None)
-    if not user or not prod:
-        return web.json_response({"msg": "❌ Avval botga /start bosing!"})
-    if user[1] < prod['price']:
-        return web.json_response({"msg": "❌ Mablag' yetarli emas! Balansni to'ldiring."})
-    update_balance(uid, -prod['price'])
-    await bot.send_message(uid, f"✅ <b>Xaridingiz uchun rahmat!</b>\n📦 {prod['name']}\n\n{prod['content']}", parse_mode="HTML")
-    return web.json_response({"msg": "✅ Sotib olindi! Mahsulot botga yuborildi."})
-
-async def main():
-    app = web.Application()
-    app.router.add_get('/', index)
-    app.router.add_get('/api/data', api_data)
-    app.router.add_post('/api/buy', api_buy)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    port = int(os.environ.get("PORT", 10000))
-    site = web.TCPSite(runner, '0.0.0.0', port)
-    await site.start()
-    await dp.start_polling(bot)
-
-if __name__ == "__main__":
-    asyncio.run(main())
-    
-  
+function filterCat(c, el){
+  document.querySelectorAll('.cat').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');
+  render(c === 'all' ? allProducts : allProducts.filter(p => p.cat === c));
+    }
+        
