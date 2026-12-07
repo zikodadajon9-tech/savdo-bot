@@ -36,14 +36,13 @@ CREATE TABLE IF NOT EXISTS products (
 """)
 conn.commit()
 
-# Boshlang'ich namunaviy mahsulotlar (bo'sh bo'lsa qo'shiladi)
 cursor.execute("SELECT COUNT(*) FROM products")
 if cursor.fetchone()[0] == 0:
     sample_products = [
         ("VIP Sozlamalar Paketi", 15000, "top", "📦 Fayl havolasi: https://t.me"),
         ("Yangi Pro Konfiguratsiya", 20000, "yangi", "📄 Maxsus kod: PRO-2026-VIP"),
         ("Bepul Sinov To'plami", 0, "tekin", "🎁 Bepul to'plam muvaffaqiyatli olindi!"),
-        ("Tezkor VPN Kaliti (1 oy)", 25000, "vpn", "🔑 VLESS/Outline kalit: vless://namuna-kalit")
+        ("Tezkor VPN Kaliti (1 oy)", 25000, "vpn", "🔑 Kalit: KEY-2026-VIP")
     ]
     cursor.executemany("INSERT INTO products (name, price, cat, content) VALUES (?, ?, ?, ?)", sample_products)
     conn.commit()
@@ -63,7 +62,6 @@ def update_balance(user_id, amount):
     cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
     conn.commit()
 
-# --- ASOSIY MENYU ---
 def main_menu():
     kb = [
         [KeyboardButton(text="🛒 Xarid qilish", web_app=WebAppInfo(url=WEBAPP_URL))],
@@ -118,7 +116,6 @@ async def handle_receipt(message: types.Message):
     await bot.send_photo(ADMIN_ID, photo=message.photo[-1].file_id, caption=caption, parse_mode="HTML")
     await message.answer("✅ Chek adminga yuborildi!")
 
-# --- ADMIN BUYRUQLARI ---
 @dp.message(Command("add"))
 async def admin_add_balance(message: types.Message):
     if message.from_user.id != ADMIN_ID:
@@ -139,14 +136,13 @@ async def admin_add_product(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         return
     try:
-        # Format: /addprod Nomi | Narxi | Kategoriya | Tovar matni yoki havolasi
         raw = message.text.replace("/addprod ", "", 1)
         name, price, cat, content = [x.strip() for x in raw.split("|")]
         cursor.execute("INSERT INTO products (name, price, cat, content) VALUES (?, ?, ?, ?)", (name, int(price), cat.lower(), content))
         conn.commit()
         await message.answer(f"✅ Yangi mahsulot qo'shildi!\n📦 <b>{name}</b> — {int(price):,} so'm", parse_mode="HTML")
     except:
-        await message.answer("❌ Xato format!\nTo'g'ri yozish:\n<code>/addprod Tovar nomi | 15000 | top | Tovar havolasi yoki kodi</code>", parse_mode="HTML")
+        await message.answer("❌ Format:\n<code>/addprod Nomi | 15000 | top | Tovar havolasi</code>", parse_mode="HTML")
 
 @dp.message(Command("delprod"))
 async def admin_del_product(message: types.Message):
@@ -160,9 +156,7 @@ async def admin_del_product(message: types.Message):
     except:
         await message.answer("❌ Format: <code>/delprod ID</code>", parse_mode="HTML")
 
-# --- MINI APP VEB-DO'KON SAHIFASI (1-RASMDAGI DIZAYN) ---
-HTML_PAGE = """
-<!DOCTYPE html>
+HTML_PAGE = """<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -219,5 +213,18 @@ function filterCat(c, el){
   document.querySelectorAll('.cat').forEach(b=>b.classList.remove('active'));
   el.classList.add('active');
   render(c === 'all' ? allProducts : allProducts.filter(p => p.cat === c));
-    }
-        
+}
+async function buy(pid){
+  const r = await fetch('/api/buy', {method:'POST', body:JSON.stringify({uid, pid})});
+  const d = await r.json();
+  alert(d.msg); load();
+}
+load();
+</script>
+</body>
+</html>"""
+
+async def index(request):
+    return web.Response(text=HTML_PAGE, content_type='text/html')
+
+            
