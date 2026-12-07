@@ -1,14 +1,16 @@
+import os
 import asyncio
 import sqlite3
+from aiohttp import web
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import Command
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, WebAppInfo
 
-# --- SOZLAMALAR (SHU YERNI O'ZGARTIRING) ---
+# --- SOZLAMALAR (SHU 3 QATORNI O'ZGARTIRING) ---
 BOT_TOKEN = "9119458069:AAEgGFWFGMMl6vWEMiAeZBF_f0pYd9h0HnM"
 ADMIN_ID = 8777364477
 KARTA_RAQAM = "6262910222888828 (CH X)"
-WEBAPP_URL = "https://google.com"
+WEBAPP_URL = "https://onrender.com"
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -24,6 +26,14 @@ CREATE TABLE IF NOT EXISTS users (
 )
 """)
 conn.commit()
+
+# --- MAHSULOTLAR RO'YXATI ---
+PRODUCTS = [
+    {"id": 1, "name": "VIP Kurs (To'liq)", "price": 15000, "content": "📦 Mana sizning mahsulotingiz: https://t.me"},
+    {"id": 2, "name": "Maxsus Shablon", "price": 10000, "content": "📄 Shablon fayli kodi: VIP2026"},
+    {"id": 3, "name": "Bepul Qo'llanma", "price": 0, "content": "🎁 Bepul qo'llanma muvaffaqiyatli olindi!"},
+    {"id": 4, "name": "Premium Obuna", "price": 25000, "content": "🔑 Sizning kalitingiz: KEY-9988-7766"}
+]
 
 def get_user(user_id):
     cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
@@ -50,96 +60,142 @@ def main_menu():
     ]
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
 
-# --- /START VA REFERAL ---
 @dp.message(Command("start"))
 async def start_cmd(message: types.Message):
     user_id = message.from_user.id
     args = message.text.split()
     ref_id = int(args[1]) if len(args) > 1 and args[1].isdigit() and int(args[1]) != user_id else None
 
-    is_new = add_user(user_id, ref_id)
-    if is_new and ref_id and get_user(ref_id):
+    if add_user(user_id, ref_id) and ref_id and get_user(ref_id):
         update_balance(ref_id, 1000)
         try:
-            await bot.send_message(
-                ref_id,
-                f"🎉 <b>Yangi referal!</b>\n{message.from_user.full_name} sizning havolangiz orqali botga qo'shildi.\n💰 Balansingizga <b>+1 000 so'm</b> qo'shildi.",
-                parse_mode="HTML"
-            )
+            await bot.send_message(ref_id, "🎉 Yangi referal! Balansingizga +1 000 so'm qo'shildi.")
         except:
             pass
-
     await message.answer("👋 Xush kelibsiz! Kerakli bo'limni tanlang:", reply_markup=main_menu())
 
-# --- TUGMALAR ---
 @dp.message(F.text == "🆔 TG ID")
 async def show_id(message: types.Message):
     user = get_user(message.from_user.id)
     balans = user[1] if user else 0
-    await message.answer(
-        f"🆔 Sizning ID: <code>{message.from_user.id}</code>\n💰 Balansingiz: <b>{balans:,} so'm</b>",
-        parse_mode="HTML"
-    )
+    await message.answer(f"🆔 Sizning ID: <code>{message.from_user.id}</code>\n💰 Balansingiz: <b>{balans:,} so'm</b>", parse_mode="HTML")
 
 @dp.message(F.text == "💳 Balans to'ldirish")
 async def top_up(message: types.Message):
-    await message.answer(
-        f"💳 To'lov uchun karta:\n<code>{KARTA_RAQAM}</code>\n\n"
-        f"To'lov qilgach, <b>chek rasmini</b> shu yerga yuboring. Admin tekshirib balansingizni to'ldirib beradi.",
-        parse_mode="HTML"
-    )
+    await message.answer(f"💳 Karta:\n<code>{KARTA_RAQAM}</code>\n\nTo'lov chekini shu yerga yuboring.", parse_mode="HTML")
 
 @dp.message(F.text == "👥 Referal")
 async def referral_link(message: types.Message):
     bot_info = await bot.get_me()
     link = f"https://t.me{bot_info.username}?start={message.from_user.id}"
-    await message.answer(
-        f"👥 Do'stlaringizni taklif qiling va har bir do'stingiz uchun <b>1 000 so'm</b> ishlang!\n\n"
-        f"🔗 Sizning havolangiz:\n<code>{link}</code>",
-        parse_mode="HTML"
-    )
+    await message.answer(f"👥 Har bir do'st uchun <b>1 000 so'm</b>!\n🔗 Havola:\n<code>{link}</code>", parse_mode="HTML")
 
 @dp.message(F.text == "📜 Xarid qoidasi")
 async def rules(message: types.Message):
-    await message.answer("📜 <b>Xarid qoidasi:</b>\n1. Balansingizni to'ldiring.\n2. 'Xarid qilish' tugmasi orqali mahsulotni tanlang.\n3. Fayl avtomatik tarzda yuboriladi.", parse_mode="HTML")
+    await message.answer("📜 1. Balansni to'ldiring.\n2. 'Xarid qilish' orqali tanlang.\n3. Tovar avtomatik keladi.")
 
 @dp.message(F.text == "👨‍💻 Adminga murojaat")
 async def support(message: types.Message):
-    await message.answer("👨‍💻 Savol va takliflar uchun adminga yozing: @admin_username")
+    await message.answer("👨‍💻 Savollar uchun adminga murojaat qiling.")
 
-# --- CHEK RASMINI ADMINGA YUBORISH ---
 @dp.message(F.photo)
 async def handle_receipt(message: types.Message):
-    user_id = message.from_user.id
-    caption = (
-        f"🧾 <b>Yangi to'lov cheki!</b>\n"
-        f"👤 Foydalanuvchi: {message.from_user.full_name}\n"
-        f"🆔 ID: <code>{user_id}</code>\n\n"
-        f"Hisobni to'ldirish uchun nusxalab yuboring:\n<code>/add {user_id} 20000</code>"
-    )
+    uid = message.from_user.id
+    caption = f"🧾 Yangi chek!\n👤 {message.from_user.full_name}\n🆔 ID: <code>{uid}</code>\n<code>/add {uid} 20000</code>"
     await bot.send_photo(ADMIN_ID, photo=message.photo[-1].file_id, caption=caption, parse_mode="HTML")
-    await message.answer("✅ Chek adminga yuborildi. Tez orada hisobingiz to'ldiriladi!")
+    await message.answer("✅ Chek adminga yuborildi!")
 
-# --- ADMIN BALANS TO'LDIRISHI ---
 @dp.message(Command("add"))
-async def admin_add_balance(message: types.Message):
+async def admin_add(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         return
     try:
-        _, target_id, amount = message.text.split()
-        target_id = int(target_id)
-        amount = int(amount)
-        if not get_user(target_id):
-            add_user(target_id)
-        update_balance(target_id, amount)
-        await message.answer(f"✅ ID <code>{target_id}</code> hisobiga <b>{amount:,} so'm</b> qo'shildi!", parse_mode="HTML")
-        await bot.send_message(target_id, f"💰 Hisobingiz admin tomonidan <b>+{amount:,} so'm</b>ga to'ldirildi!", parse_mode="HTML")
-    except Exception:
-        await message.answer("❌ Xato format! To'g'ri yozish: <code>/add 123456789 20000</code>", parse_mode="HTML")
+        _, tid, amt = message.text.split()
+        tid, amt = int(tid), int(amt)
+        if not get_user(tid):
+            add_user(tid)
+        update_balance(tid, amt)
+        await message.answer(f"✅ ID <code>{tid}</code> hisobiga +{amt:,} so'm qo'shildi!", parse_mode="HTML")
+        await bot.send_message(tid, f"💰 Hisobingiz <b>+{amt:,} so'm</b>ga to'ldirildi!", parse_mode="HTML")
+    except:
+        await message.answer("❌ Format: <code>/add ID SUMMA</code>", parse_mode="HTML")
+
+# --- MINI APP VEB-DO'KON SAHIFASI ---
+HTML_PAGE = """
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://telegram.org"></script>
+<style>
+body{background:#0f0c1d;color:#fff;font-family:sans-serif;margin:0;padding:15px}
+.header{background:#1b1633;padding:15px;border-radius:15px;display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+.bal{background:#7c3aed;padding:8px 14px;border-radius:10px;font-weight:bold}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:#1b1633;padding:14px;border-radius:15px;text-align:center}
+.btn{background:#7c3aed;color:#fff;border:none;padding:10px;width:100%;border-radius:10px;margin-top:10px;font-weight:bold}
+</style>
+</head>
+<body>
+<div class="header"><div><b>🛍 Do'kon</b></div><div class="bal" id="bal">Yuklanmoqda...</div></div>
+<div class="grid" id="list"></div>
+<script>
+const tg = window.Telegram.WebApp; tg.expand();
+const uid = tg.initDataUnsafe?.user?.id || 0;
+async function load(){
+  const r = await fetch('/api/data?uid='+uid);
+  const d = await r.json();
+  document.getElementById('bal').innerText = d.balance.toLocaleString() + " so'm";
+  document.getElementById('list').innerHTML = d.products.map(p => `
+    <div class="card"><h4>${p.name}</h4><p>${p.price.toLocaleString()} so'm</p>
+    <button class="btn" onclick="buy(${p.id})">Sotib olish</button></div>`).join('');
+}
+async function buy(pid){
+  const r = await fetch('/api/buy', {method:'POST', body:JSON.stringify({uid, pid})});
+  const d = await r.json();
+  alert(d.msg); load();
+}
+load();
+</script>
+</body>
+</html>
+"""
+
+async def index(request):
+    return web.Response(text=HTML_PAGE, content_type='text/html')
+
+async def api_data(request):
+    uid = int(request.query.get('uid', 0))
+    user = get_user(uid)
+    bal = user[1] if user else 0
+    return web.json_response({"balance": bal, "products": PRODUCTS})
+
+async def api_buy(request):
+    data = await request.json()
+    uid, pid = int(data['uid']), int(data['pid'])
+    user = get_user(uid)
+    prod = next((p for p in PRODUCTS if p['id'] == pid), None)
+    if not user or not prod:
+        return web.json_response({"msg": "❌ Avval botga /start bosing!"})
+    if user[1] < prod['price']:
+        return web.json_response({"msg": "❌ Mablag' yetarli emas! Balansni to'ldiring."})
+    update_balance(uid, -prod['price'])
+    await bot.send_message(uid, f"✅ <b>Xaridingiz uchun rahmat!</b>\n📦 {prod['name']}\n\n{prod['content']}", parse_mode="HTML")
+    return web.json_response({"msg": "✅ Sotib olindi! Mahsulot botga yuborildi."})
 
 async def main():
+    app = web.Application()
+    app.router.add_get('/', index)
+    app.router.add_get('/api/data', api_data)
+    app.router.add_post('/api/buy', api_buy)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.environ.get("PORT", 10000))
+    site = web.TCPSite(runner, '0.0.0.0', port)
+    await site.start()
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
     asyncio.run(main())
+    
   
